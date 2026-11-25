@@ -1,16 +1,43 @@
 (() => {
   const STORAGE_KEY = "sticker-sheet-v3";
+  const LOGO_STORAGE_KEY = "sticker-sheet-logo-v1";
   const LEGACY_KEYS = ["sticker-sheet-v2", "sticker-sheet-v1"];
   const GAP_X_CM = 0.2;
   const GAP_Y_CM = 0.3;
   const TOP_CM = 0.9;
   const SIDE_CM = 0.4;
+  const LOGO_W_CM = 3.4;
+  const LOGO_H_CM = 1.2;
+  const LOGO_PX_W = 408;
+  const LOGO_PX_H = 144;
+  const MAX_LOGO_CHARS = 120000;
   const MAX_TEXT_LEN = 500;
   const MAX_STICKERS = 120;
   const MAX_CUSTOM_SIZES = 8;
   const MAX_STORAGE_CHARS = 48000;
   const MAX_HISTORY = 40;
   const HISTORY_IDLE_MS = 450;
+  const IMPORT_FONT_START = 14;
+  const IMPORT_FONT_MIN = 8;
+  const MAX_IMPORT_ROWS = 5000;
+  const ALLOWED_LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+  const NAME_HEADERS = new Set([
+    "customer name",
+    "name",
+    "full name",
+    "contact name",
+    "client name",
+  ]);
+  const ADDRESS_HEADERS = new Set(["address", "addr", "full address", "location"]);
+  const PHONE_HEADERS = new Set([
+    "mobile",
+    "phone",
+    "phone number",
+    "phonenumber",
+    "contact",
+    "contact number",
+    "mobile number",
+  ]);
   const SHEET_MIN = 1;
   const SHEET_MAX = 100;
   const STICKER_MIN = 0.5;
@@ -64,7 +91,6 @@
 
   const fontFamily = document.getElementById("font-family");
   const fontSize = document.getElementById("font-size");
-  const fontSizeValue = document.getElementById("font-size-value");
   const fontBold = document.getElementById("font-bold");
   const fontItalic = document.getElementById("font-italic");
   const alignHButtons = Array.from(document.querySelectorAll("[data-align]"));
@@ -73,10 +99,33 @@
   const clearAll = document.getElementById("clear-all");
   const undoBtn = document.getElementById("undo-btn");
   const redoBtn = document.getElementById("redo-btn");
+  const dataToggle = document.getElementById("data-toggle");
+  const dataPanel = document.getElementById("data-panel");
+  const dataSummary = document.getElementById("data-summary");
+  const dataMenu = dataToggle.closest(".data-menu");
+  const logoSummary = document.getElementById("logo-summary");
+  const logoEnabledInput = document.getElementById("logo-enabled");
+  const logoFileInput = document.getElementById("logo-file");
+  const logoUploadBtn = document.getElementById("logo-upload");
+  const logoRemoveBtn = document.getElementById("logo-remove");
+  const importBtn = document.getElementById("import-btn");
+  const exportFormatBtn = document.getElementById("export-format-btn");
+  const importFileInput = document.getElementById("import-file");
+  const importProgress = document.getElementById("import-progress");
+  const importProgressBar = document.getElementById("import-progress-bar");
+  const importProgressLabel = document.getElementById("import-progress-label");
+  const importProgressTitle = document.getElementById("import-progress-title");
+  const sheetNav = document.getElementById("sheet-nav");
+  const sheetPrev = document.getElementById("sheet-prev");
+  const sheetNext = document.getElementById("sheet-next");
+  const sheetPageLabel = document.getElementById("sheet-page-label");
+  const printBundle = document.getElementById("print-bundle");
+  const workspace = document.querySelector(".workspace");
 
   let textAlign = "center";
   let verticalAlign = "center";
   let textsData = Array(12).fill("");
+  let fontSizesData = Array(12).fill(null);
   let stickers = [];
   let texts = [];
   let customSizes = [];
@@ -86,6 +135,10 @@
   let historyIndex = -1;
   let muteHistory = false;
   let historyTimer = null;
+  let logoEnabled = false;
+  let logoDataUrl = "";
+  let contacts = [];
+  let sheetPage = 0;
 
   function clampNumber(value, min, max, fallback) {
     const n = Number(value);
@@ -140,11 +193,12 @@
       texts: textsData.map(sanitizePlainText),
       fontFamily: fontFamily.value,
       fontSize: Number(fontSize.value),
-      bold: fontBold.checked,
-      italic: fontItalic.checked,
+      bold: isPressed(fontBold),
+      italic: isPressed(fontItalic),
       textAlign,
       verticalAlign,
       activeSizeId,
+      logoEnabled,
       customSizes: customSizes.map(({ id, sheetW, sheetH, stickerW, stickerH }) => ({
         id,
         sheetW,
@@ -215,10 +269,12 @@
 
     if (ALLOWED_FONTS.has(snap.fontFamily)) fontFamily.value = snap.fontFamily;
     if (snap.fontSize != null) fontSize.value = String(clampNumber(snap.fontSize, 10, 48, 18));
-    fontBold.checked = Boolean(snap.bold);
-    fontItalic.checked = Boolean(snap.italic);
+    setPressed(fontBold, Boolean(snap.bold));
+    setPressed(fontItalic, Boolean(snap.italic));
     if (ALLOWED_ALIGN.has(snap.textAlign)) textAlign = snap.textAlign;
     if (ALLOWED_VALIGN.has(snap.verticalAlign)) verticalAlign = snap.verticalAlign;
+    logoEnabled = Boolean(snap.logoEnabled) && Boolean(logoDataUrl);
+    logoEnabledInput.checked = logoEnabled;
 
     sheetWInput.value = String(activeSize.sheetW);
     sheetHInput.value = String(activeSize.sheetH);
@@ -228,8 +284,9 @@
     renderSizeList();
     applyLayout();
     texts.forEach((el, i) => {
-      el.textContent = textsData[i] || "";
+      writeTextValue(el, textsData[i] || "");
     });
+    syncLogoOnStickers();
     applyTypography();
     writeState();
 
@@ -267,7 +324,39 @@
   }
 
   function collectTexts() {
-    return texts.map((el) => sanitizePlainText(el.textContent));
+    return texts.map((el) => readTextValue(el));
+  }
+
+  function isSafeLogoDataUrl(value) {
+    return (
+      typeof value === "string" &&
+      value.length > 0 &&
+      value.length <= MAX_LOGO_CHARS &&
+      /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(value)
+    );
+  }
+
+  function readLogoState() {
+    try {
+      const raw = localStorage.getItem(LOGO_STORAGE_KEY);
+      if (!raw || raw.length > MAX_LOGO_CHARS + 64) return "";
+      const parsed = JSON.parse(raw);
+      return isSafeLogoDataUrl(parsed?.dataUrl) ? parsed.dataUrl : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function writeLogoState() {
+    try {
+      if (!isSafeLogoDataUrl(logoDataUrl)) {
+        localStorage.removeItem(LOGO_STORAGE_KEY);
+        return;
+      }
+      localStorage.setItem(LOGO_STORAGE_KEY, JSON.stringify({ dataUrl: logoDataUrl }));
+    } catch {
+      /* ignore quota / private mode — logo stays in memory for this session */
+    }
   }
 
   function writeState() {
@@ -284,10 +373,11 @@
       })),
       fontFamily: fontFamily.value,
       fontSize: Number(fontSize.value),
-      bold: fontBold.checked,
-      italic: fontItalic.checked,
+      bold: isPressed(fontBold),
+      italic: isPressed(fontItalic),
       textAlign,
       verticalAlign,
+      logoEnabled: Boolean(logoEnabled && logoDataUrl),
       texts: textsData.map(sanitizePlainText).slice(0, MAX_STICKERS),
     };
     try {
@@ -300,13 +390,21 @@
     } catch {
       /* ignore quota / private mode */
     }
+    writeLogoState();
+  }
+
+  function isPressed(btn) {
+    return btn.getAttribute("aria-pressed") === "true";
+  }
+
+  function setPressed(btn, on) {
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
   }
 
   function setToggleGroup(buttons, attr, value) {
     buttons.forEach((btn) => {
-      const active = btn.getAttribute(attr) === value;
-      btn.classList.toggle("is-active", active);
-      btn.setAttribute("aria-pressed", active ? "true" : "false");
+      setPressed(btn, btn.getAttribute(attr) === value);
     });
   }
 
@@ -322,13 +420,13 @@
     const root = document.documentElement.style;
     root.setProperty("--sticker-font", fontFamily.value);
     root.setProperty("--sticker-size", `${size}pt`);
-    root.setProperty("--sticker-weight", fontBold.checked ? "700" : "400");
-    root.setProperty("--sticker-style", fontItalic.checked ? "italic" : "normal");
+    root.setProperty("--sticker-weight", isPressed(fontBold) ? "700" : "400");
+    root.setProperty("--sticker-style", isPressed(fontItalic) ? "italic" : "normal");
     root.setProperty("--sticker-align", textAlign);
     root.setProperty("--sticker-valign", verticalAlign);
-    fontSizeValue.textContent = `${size} pt`;
     setToggleGroup(alignHButtons, "data-align", textAlign);
     setToggleGroup(alignVButtons, "data-valign", verticalAlign);
+    texts.forEach((el) => autosizeText(el));
   }
 
   function fitCount(available, size, gap) {
@@ -340,14 +438,390 @@
     return Math.round(n * 1000) / 1000;
   }
 
-  function sanitizeEditable(el) {
-    const clean = sanitizePlainText(el.textContent);
-    if (el.textContent !== clean) el.textContent = clean;
-    if (el.querySelector("*")) el.textContent = clean;
+  function readTextValue(el) {
+    return sanitizePlainText(el.value);
+  }
+
+  function writeTextValue(el, value, caret = null) {
+    const clean = sanitizePlainText(value);
+    const start = caret?.start ?? el.selectionStart;
+    const end = caret?.end ?? el.selectionEnd;
+    el.value = clean;
+    autosizeText(el);
+    if (document.activeElement === el && Number.isFinite(start)) {
+      const max = clean.length;
+      const nextStart = Math.max(0, Math.min(start, max));
+      const nextEnd = Math.max(0, Math.min(end, max));
+      el.setSelectionRange(nextStart, nextEnd);
+    }
+  }
+
+  function autosizeText(el) {
+    el.style.height = "auto";
+    const sticker = el.closest(".sticker");
+    const maxH = sticker
+      ? Math.max(24, sticker.clientHeight - 8)
+      : Number.POSITIVE_INFINITY;
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 24), maxH)}px`;
+  }
+
+  function setStickerFontSize(el, pt) {
+    const size = clampNumber(pt, IMPORT_FONT_MIN, 48, IMPORT_FONT_START);
+    el.style.fontSize = `${size}pt`;
+    const index = Number(el.closest(".sticker")?.dataset.index);
+    if (Number.isFinite(index) && index >= 0) fontSizesData[index] = size;
+    return size;
+  }
+
+  function fitStickerFont(el) {
+    if (!el.value.trim()) {
+      el.style.fontSize = "";
+      const index = Number(el.closest(".sticker")?.dataset.index);
+      if (Number.isFinite(index) && index >= 0) fontSizesData[index] = null;
+      autosizeText(el);
+      return null;
+    }
+    const sticker = el.closest(".sticker");
+    if (!sticker) return null;
+    const cs = getComputedStyle(sticker);
+    const availH =
+      sticker.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const availW =
+      sticker.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    let size = IMPORT_FONT_START;
+    while (size >= IMPORT_FONT_MIN) {
+      setStickerFontSize(el, size);
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+      const fitsHeight = el.scrollHeight <= availH + 0.5;
+      const fitsWidth = el.scrollWidth <= availW + 0.5;
+      if (fitsHeight && fitsWidth) {
+        autosizeText(el);
+        break;
+      }
+      size -= 1;
+    }
+    if (size < IMPORT_FONT_MIN) {
+      setStickerFontSize(el, IMPORT_FONT_MIN);
+      autosizeText(el);
+    }
+    return Math.max(size, IMPORT_FONT_MIN);
+  }
+
+  function formatContact(contact) {
+    return [contact.name, contact.address, contact.phone]
+      .map((part) => sanitizePlainText(part).trim())
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  function stickersPerPage() {
+    return Math.max(1, stickers.length || 12);
+  }
+
+  function totalSheets() {
+    if (!contacts.length) return 1;
+    return Math.max(1, Math.ceil(contacts.length / stickersPerPage()));
+  }
+
+  function updateSheetNav() {
+    const pages = totalSheets();
+    const hasPages = contacts.length > stickersPerPage();
+    sheetNav.hidden = !hasPages;
+    sheetPage = Math.min(Math.max(0, sheetPage), pages - 1);
+    sheetPageLabel.textContent = `Sheet ${sheetPage + 1} / ${pages}`;
+    sheetPrev.disabled = sheetPage <= 0;
+    sheetNext.disabled = sheetPage >= pages - 1;
+  }
+
+  function setProgress(percent, label, title) {
+    const value = Math.max(0, Math.min(100, Math.round(percent)));
+    importProgress.hidden = false;
+    importProgressBar.style.width = `${value}%`;
+    importProgressLabel.textContent = label || `${value}%`;
+    if (title) importProgressTitle.textContent = title;
+  }
+
+  function hideProgress() {
+    importProgress.hidden = true;
+    importProgressBar.style.width = "0%";
+  }
+
+  function yieldFrame() {
+    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  }
+
+  function normalizeHeader(value) {
+    return String(value || "")
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .toLowerCase()
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ");
+  }
+
+  function findColumnIndex(headers, aliases) {
+    return headers.findIndex((header) => aliases.has(normalizeHeader(header)));
+  }
+
+  function rowsToContacts(rows) {
+    if (!rows.length) return [];
+    const headers = rows[0].map((cell) => String(cell ?? ""));
+    const nameIdx = findColumnIndex(headers, NAME_HEADERS);
+    const addressIdx = findColumnIndex(headers, ADDRESS_HEADERS);
+    const phoneIdx = findColumnIndex(headers, PHONE_HEADERS);
+    if (nameIdx < 0 && addressIdx < 0 && phoneIdx < 0) {
+      throw new Error(
+        "Could not find Name, Address, or Phone columns. Check the header row."
+      );
+    }
+
+    const list = [];
+    for (let i = 1; i < rows.length && list.length < MAX_IMPORT_ROWS; i += 1) {
+      const row = rows[i] || [];
+      const name = sanitizePlainText(row[nameIdx] ?? "");
+      const address = sanitizePlainText(row[addressIdx] ?? "");
+      const phone = sanitizePlainText(row[phoneIdx] ?? "");
+      if (!name && !address && !phone) continue;
+      list.push({ name, address, phone });
+    }
+    return list;
+  }
+
+  function parseCsvText(text) {
+    const input = String(text || "").replace(/^\uFEFF/, "");
+    const rows = [];
+    let row = [];
+    let cell = "";
+    let inQuotes = false;
+
+    for (let i = 0; i < input.length; i += 1) {
+      const ch = input[i];
+      const next = input[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          cell += '"';
+          i += 1;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cell += ch;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inQuotes = true;
+        continue;
+      }
+      if (ch === ",") {
+        row.push(cell);
+        cell = "";
+        continue;
+      }
+      if (ch === "\n") {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = "";
+        continue;
+      }
+      if (ch === "\r") continue;
+      cell += ch;
+    }
+    if (cell.length || row.length) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows.filter((r) => r.some((value) => String(value).trim() !== ""));
+  }
+
+  async function parseImportFile(file) {
+    const name = String(file.name || "").toLowerCase();
+    const isExcel =
+      name.endsWith(".xlsx") ||
+      name.endsWith(".xls") ||
+      file.type.includes("sheet") ||
+      file.type.includes("excel");
+
+    if (isExcel) {
+      if (typeof XLSX === "undefined") {
+        throw new Error("Excel support failed to load. Try CSV, or refresh the page.");
+      }
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: "array", raw: false });
+      const firstSheet = workbook.SheetNames[0];
+      if (!firstSheet) throw new Error("That Excel file has no sheets.");
+      const sheet = workbook.Sheets[firstSheet];
+      return XLSX.utils.sheet_to_json(sheet, {
+        header: 1,
+        defval: "",
+        blankrows: false,
+      });
+    }
+
+    const text = await file.text();
+    return parseCsvText(text);
+  }
+
+  async function fillCurrentSheet({ withProgress = false } = {}) {
+    const perPage = stickersPerPage();
+    const start = sheetPage * perPage;
+    fontSizesData = Array(perPage).fill(null);
+
+    for (let i = 0; i < perPage; i += 1) {
+      const contact = contacts[start + i];
+      const value = contact ? formatContact(contact) : "";
+      textsData[i] = value;
+      if (texts[i]) {
+        writeTextValue(texts[i], value);
+        if (value) fitStickerFont(texts[i]);
+        else {
+          texts[i].style.fontSize = "";
+          autosizeText(texts[i]);
+        }
+      }
+      if (withProgress && i % 2 === 0) {
+        const local = ((i + 1) / perPage) * 100;
+        setProgress(local, `Fitting sheet ${sheetPage + 1}… ${i + 1}/${perPage}`);
+        await yieldFrame();
+      }
+    }
+
+    while (textsData.length < perPage) textsData.push("");
+    textsData = textsData.slice(0, perPage);
+    updateSheetNav();
+    syncLogoOnStickers();
+  }
+
+  async function loadContacts(list) {
+    contacts = list.slice(0, MAX_IMPORT_ROWS);
+    sheetPage = 0;
+    textAlign = "left";
+    verticalAlign = "flex-start";
+    applyTypography();
+    applyLayout();
+    await fillCurrentSheet({ withProgress: true });
+    updateLogoControls();
+    writeState();
+    commitHistory();
+  }
+
+  async function goToSheet(page) {
+    const pages = totalSheets();
+    sheetPage = Math.min(Math.max(0, page), pages - 1);
+    await fillCurrentSheet();
+    writeState();
+  }
+
+  function updateLogoControls() {
+    const hasLogo = Boolean(logoDataUrl);
+    const show = Boolean(logoEnabled && hasLogo);
+    logoEnabledInput.checked = show || (logoEnabled && !hasLogo);
+    logoUploadBtn.disabled = !logoEnabledInput.checked;
+    logoRemoveBtn.hidden = !hasLogo;
+    const logoState = show ? "On" : hasLogo ? "Ready" : "Off";
+    logoSummary.textContent = logoState;
+    if (dataSummary) {
+      const contactBit = contacts.length ? `${contacts.length} contacts` : "Import";
+      dataSummary.textContent = `${contactBit} · Logo ${logoState}`;
+    }
+  }
+
+  function openDataPanel() {
+    dataPanel.hidden = false;
+    dataToggle.setAttribute("aria-expanded", "true");
+    dataToggle.classList.add("is-open");
+  }
+
+  function closeDataPanel() {
+    dataPanel.hidden = true;
+    dataToggle.setAttribute("aria-expanded", "false");
+    dataToggle.classList.remove("is-open");
+  }
+
+  function toggleDataPanel() {
+    if (dataPanel.hidden) openDataPanel();
+    else closeDataPanel();
+  }
+
+  function syncLogoOnStickers() {
+    const show = Boolean(logoEnabled && logoDataUrl);
+    stickers.forEach((sticker) => {
+      sticker.classList.toggle("has-logo", show);
+      let img = sticker.querySelector(".sticker__logo");
+      if (!show) {
+        if (img) img.remove();
+        return;
+      }
+      if (!img) {
+        img = document.createElement("img");
+        img.className = "sticker__logo";
+        img.alt = "";
+        img.decoding = "async";
+        sticker.appendChild(img);
+      }
+      if (img.getAttribute("src") !== logoDataUrl) img.src = logoDataUrl;
+    });
+    texts.forEach((el) => autosizeText(el));
+    updateLogoControls();
+  }
+
+  function compressLogoFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+        reject(new Error("Use a PNG, JPEG, WebP, or GIF image."));
+        return;
+      }
+      if (file.size > 4 * 1024 * 1024) {
+        reject(new Error("Logo file is too large (max 4 MB)."));
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read that file."));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("That file is not a valid image."));
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = LOGO_PX_W;
+          canvas.height = LOGO_PX_H;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error("Could not process the logo."));
+            return;
+          }
+          ctx.clearRect(0, 0, LOGO_PX_W, LOGO_PX_H);
+          const scale = Math.min(LOGO_PX_W / img.width, LOGO_PX_H / img.height);
+          const drawW = Math.max(1, Math.round(img.width * scale));
+          const drawH = Math.max(1, Math.round(img.height * scale));
+          const dx = LOGO_PX_W - drawW;
+          const dy = 0;
+          ctx.drawImage(img, dx, dy, drawW, drawH);
+          let dataUrl = canvas.toDataURL("image/png");
+          if (dataUrl.length > MAX_LOGO_CHARS) {
+            dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+          }
+          if (!isSafeLogoDataUrl(dataUrl)) {
+            reject(new Error("Logo is still too large after compression."));
+            return;
+          }
+          resolve(dataUrl);
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   function bindSticker(sticker) {
-    sticker.addEventListener("pointerdown", () => selectSticker(sticker));
+    sticker.addEventListener("pointerdown", (event) => {
+      if (event.target.closest(".sticker__text")) {
+        selectSticker(sticker, false);
+        return;
+      }
+      selectSticker(sticker);
+    });
     sticker.addEventListener("keydown", (event) => {
       if (event.target !== sticker) return;
       if (event.key === "Enter" || event.key === " ") {
@@ -361,30 +835,30 @@
     text.addEventListener("paste", (event) => {
       event.preventDefault();
       const pasted = sanitizePlainText(event.clipboardData?.getData("text/plain") || "");
-      const selection = window.getSelection();
-      if (!selection || !selection.rangeCount) return;
-      selection.deleteFromDocument();
-      selection.getRangeAt(0).insertNode(document.createTextNode(pasted));
-      selection.collapseToEnd();
-      sanitizeEditable(text);
+      const start = text.selectionStart ?? text.value.length;
+      const end = text.selectionEnd ?? start;
+      const next = `${text.value.slice(0, start)}${pasted}${text.value.slice(end)}`;
+      writeTextValue(text, next, { start: start + pasted.length, end: start + pasted.length });
       writeState();
       scheduleHistoryCommit();
     });
     text.addEventListener("input", () => {
-      sanitizeEditable(text);
+      const start = text.selectionStart;
+      const end = text.selectionEnd;
+      writeTextValue(text, text.value, { start, end });
       writeState();
       scheduleHistoryCommit();
     });
     text.addEventListener("blur", () => {
-      sanitizeEditable(text);
+      writeTextValue(text, text.value);
       writeState();
       commitHistory();
     });
   }
 
   function syncTextsFromDom() {
-    collectTexts().forEach((value, i) => {
-      textsData[i] = value;
+    texts.forEach((el, i) => {
+      textsData[i] = readTextValue(el);
     });
   }
 
@@ -393,6 +867,8 @@
     if (!muteHistory) syncTextsFromDom();
     while (textsData.length < safeCount) textsData.push("");
     textsData = textsData.slice(0, safeCount).map(sanitizePlainText);
+    while (fontSizesData.length < safeCount) fontSizesData.push(null);
+    fontSizesData = fontSizesData.slice(0, safeCount);
 
     grid.replaceChildren();
     stickers = [];
@@ -406,15 +882,14 @@
       sticker.setAttribute("role", "group");
       sticker.setAttribute("aria-label", `Sticker ${i + 1}`);
 
-      const text = document.createElement("div");
+      const text = document.createElement("textarea");
       text.className = "sticker__text";
-      text.contentEditable = "true";
       text.spellcheck = false;
-      text.setAttribute("role", "textbox");
-      text.setAttribute("aria-multiline", "true");
+      text.rows = 1;
       text.setAttribute("aria-label", `Sticker ${i + 1} text`);
-      text.dataset.placeholder = "Type here";
-      text.textContent = textsData[i] || "";
+      text.placeholder = "Type here";
+      writeTextValue(text, textsData[i] || "");
+      if (fontSizesData[i]) setStickerFontSize(text, fontSizesData[i]);
 
       sticker.appendChild(text);
       grid.appendChild(sticker);
@@ -422,6 +897,8 @@
       stickers.push(sticker);
       texts.push(text);
     }
+    syncLogoOnStickers();
+    updateSheetNav();
   }
 
   function applyLayout() {
@@ -462,6 +939,8 @@
     root.setProperty("--margin-top", `${TOP_CM}cm`);
     root.setProperty("--margin-x", `${SIDE_CM}cm`);
     root.setProperty("--margin-bottom", `${marginBottom}cm`);
+    root.setProperty("--logo-w", `${LOGO_W_CM}cm`);
+    root.setProperty("--logo-h", `${LOGO_H_CM}cm`);
     root.setProperty("--cols", String(cols));
     root.setProperty("--rows", String(rows));
     root.setProperty("--grid-w", `${roundCm(gridW)}cm`);
@@ -477,6 +956,12 @@
 
     if (stickers.length !== count) {
       renderStickers(count);
+      if (contacts.length) {
+        sheetPage = Math.min(sheetPage, totalSheets() - 1);
+        fillCurrentSheet();
+      }
+    } else {
+      updateSheetNav();
     }
 
     return true;
@@ -636,7 +1121,7 @@
     guide.setAttribute("hidden", "");
     guide.setAttribute("aria-hidden", "true");
     writeState();
-    const firstEmpty = texts.find((el) => !el.textContent.trim()) || texts[0];
+    const firstEmpty = texts.find((el) => !el.value.trim()) || texts[0];
     if (firstEmpty) selectSticker(firstEmpty.closest(".sticker"));
   }
 
@@ -648,11 +1133,13 @@
   }
 
   function restore() {
+    logoDataUrl = readLogoState();
     const state = readState();
     if (!state || typeof state !== "object") {
       renderSizeList();
       renderStickers(12);
       applyLayout();
+      updateLogoControls();
       return;
     }
 
@@ -696,10 +1183,12 @@
 
     if (ALLOWED_FONTS.has(state.fontFamily)) fontFamily.value = state.fontFamily;
     if (state.fontSize != null) fontSize.value = String(clampNumber(state.fontSize, 10, 48, 18));
-    fontBold.checked = Boolean(state.bold);
-    fontItalic.checked = Boolean(state.italic);
+    setPressed(fontBold, Boolean(state.bold));
+    setPressed(fontItalic, Boolean(state.italic));
     if (ALLOWED_ALIGN.has(state.textAlign)) textAlign = state.textAlign;
     if (ALLOWED_VALIGN.has(state.verticalAlign)) verticalAlign = state.verticalAlign;
+    logoEnabled = Boolean(state.logoEnabled) && Boolean(logoDataUrl);
+    logoEnabledInput.checked = logoEnabled;
     if (Array.isArray(state.texts)) {
       textsData = state.texts.slice(0, MAX_STICKERS).map(sanitizePlainText);
     }
@@ -726,13 +1215,20 @@
   sizeToggle.addEventListener("click", (event) => {
     event.preventDefault();
     event.stopPropagation();
+    if (!dataPanel.hidden) closeDataPanel();
     toggleSizePanel();
   });
 
   document.addEventListener("pointerdown", (event) => {
-    if (sizePanel.hidden) return;
-    if (sizeMenu.contains(event.target)) return;
-    closeSizePanel();
+    if (!sizePanel.hidden && !sizeMenu.contains(event.target)) closeSizePanel();
+    if (!dataPanel.hidden && !dataMenu.contains(event.target)) closeDataPanel();
+  });
+
+  dataToggle.addEventListener("click", (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!sizePanel.hidden) closeSizePanel();
+    toggleDataPanel();
   });
 
   addSizeBtn.addEventListener("click", addCustomSize);
@@ -755,13 +1251,21 @@
     scheduleHistoryCommit();
   });
 
-  fontBold.addEventListener("change", () => {
+  fontSize.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    fontSize.blur();
+  });
+
+  fontBold.addEventListener("click", () => {
+    setPressed(fontBold, !isPressed(fontBold));
     applyTypography();
     writeState();
     commitHistory();
   });
 
-  fontItalic.addEventListener("change", () => {
+  fontItalic.addEventListener("click", () => {
+    setPressed(fontItalic, !isPressed(fontItalic));
     applyTypography();
     writeState();
     commitHistory();
@@ -791,25 +1295,205 @@
   undoBtn.addEventListener("click", undo);
   redoBtn.addEventListener("click", redo);
 
-  printBtn.addEventListener("click", () => {
-    if (!applyLayout()) return;
-    writeState();
-    window.print();
-  });
-
-  clearAll.addEventListener("click", () => {
-    const hasContent = texts.some((el) => el.textContent.trim());
-    if (hasContent && !window.confirm("Clear text from all stickers?")) return;
-    texts.forEach((el) => {
-      el.textContent = "";
-    });
-    textsData = texts.map(() => "");
+  logoEnabledInput.addEventListener("change", () => {
+    logoEnabled = logoEnabledInput.checked;
+    if (logoEnabled && !logoDataUrl) {
+      logoFileInput.click();
+    }
+    if (!logoEnabled) {
+      syncLogoOnStickers();
+      writeState();
+      commitHistory();
+      return;
+    }
+    syncLogoOnStickers();
     writeState();
     commitHistory();
   });
 
+  logoUploadBtn.addEventListener("click", () => {
+    logoFileInput.click();
+  });
+
+  logoRemoveBtn.addEventListener("click", () => {
+    logoDataUrl = "";
+    logoEnabled = false;
+    logoEnabledInput.checked = false;
+    logoFileInput.value = "";
+    syncLogoOnStickers();
+    writeState();
+    commitHistory();
+  });
+
+  logoFileInput.addEventListener("change", async () => {
+    const file = logoFileInput.files && logoFileInput.files[0];
+    logoFileInput.value = "";
+    if (!file) {
+      if (!logoDataUrl) {
+        logoEnabled = false;
+        logoEnabledInput.checked = false;
+        updateLogoControls();
+      }
+      return;
+    }
+    try {
+      logoDataUrl = await compressLogoFile(file);
+      logoEnabled = true;
+      logoEnabledInput.checked = true;
+      syncLogoOnStickers();
+      writeState();
+      commitHistory();
+    } catch (error) {
+      window.alert(error?.message || "Could not use that logo.");
+      if (!logoDataUrl) {
+        logoEnabled = false;
+        logoEnabledInput.checked = false;
+        updateLogoControls();
+      }
+    }
+  });
+
+  async function buildPrintBundle() {
+    printBundle.replaceChildren();
+    const pages = totalSheets();
+    const originalPage = sheetPage;
+    for (let page = 0; page < pages; page += 1) {
+      sheetPage = page;
+      await fillCurrentSheet();
+      const clone = sheet.cloneNode(true);
+      clone.removeAttribute("id");
+      clone.querySelectorAll(".sticker__text").forEach((el, index) => {
+        if (texts[index]) {
+          el.value = texts[index].value;
+          el.style.fontSize = texts[index].style.fontSize;
+        }
+      });
+      printBundle.appendChild(clone);
+      setProgress(((page + 1) / pages) * 100, `Preparing print ${page + 1}/${pages}`, "Preparing print");
+      await yieldFrame();
+    }
+    sheetPage = originalPage;
+    await fillCurrentSheet();
+  }
+
+  printBtn.addEventListener("click", async () => {
+    if (!applyLayout()) return;
+    writeState();
+    if (contacts.length > stickersPerPage()) {
+      setProgress(0, "Preparing sheets…", "Preparing print");
+      workspace.classList.add("has-print-bundle");
+      printBundle.hidden = false;
+      try {
+        await buildPrintBundle();
+        hideProgress();
+        window.print();
+      } finally {
+        printBundle.replaceChildren();
+        printBundle.hidden = true;
+        workspace.classList.remove("has-print-bundle");
+        hideProgress();
+      }
+      return;
+    }
+    window.print();
+  });
+
+  clearAll.addEventListener("click", () => {
+    const hasContent = texts.some((el) => el.value.trim()) || contacts.length;
+    if (hasContent && !window.confirm("Clear text from all stickers?")) return;
+    contacts = [];
+    sheetPage = 0;
+    fontSizesData = texts.map(() => null);
+    texts.forEach((el) => {
+      el.style.fontSize = "";
+      writeTextValue(el, "");
+    });
+    textsData = texts.map(() => "");
+    updateSheetNav();
+    updateLogoControls();
+    writeState();
+    commitHistory();
+  });
+
+  function csvEscape(value) {
+    const text = String(value ?? "");
+    if (/[",\n\r]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
+    return text;
+  }
+
+  function downloadImportTemplate() {
+    const lines = [
+      ["Name", "Address", "Phone"].map(csvEscape).join(","),
+      ["Basavaraju M", "Dodda Kavalande Hobli, Nanjangudu Talluku, Nerale, Mysore - 571312.", "9844705537"]
+        .map(csvEscape)
+        .join(","),
+      ["Chethan Kumar S", "#39, 1st cross, Mahadeshwara Badavane, Mysore - 570016.", "9739340759"]
+        .map(csvEscape)
+        .join(","),
+    ];
+    const blob = new Blob([`\uFEFF${lines.join("\n")}\n`], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sticker-import-format.csv";
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  importBtn.addEventListener("click", () => importFileInput.click());
+  exportFormatBtn.addEventListener("click", downloadImportTemplate);
+
+  importFileInput.addEventListener("change", async () => {
+    const file = importFileInput.files && importFileInput.files[0];
+    importFileInput.value = "";
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      window.alert("File is too large (max 8 MB).");
+      return;
+    }
+
+    setProgress(2, "Reading file…", "Importing contacts");
+    try {
+      const rows = await parseImportFile(file);
+      setProgress(20, "Reading rows…");
+      await yieldFrame();
+      const list = rowsToContacts(rows);
+      if (!list.length) throw new Error("No contacts found in that file.");
+
+      setProgress(35, `Loaded ${list.length} contacts…`);
+      await yieldFrame();
+      await loadContacts(list);
+      setProgress(100, `Done — ${list.length} contacts, ${totalSheets()} sheets`);
+      await yieldFrame();
+    } catch (error) {
+      window.alert(error?.message || "Could not import that file.");
+    } finally {
+      hideProgress();
+    }
+  });
+
+  sheetPrev.addEventListener("click", () => {
+    if (sheetPage <= 0) return;
+    goToSheet(sheetPage - 1);
+  });
+
+  sheetNext.addEventListener("click", () => {
+    if (sheetPage >= totalSheets() - 1) return;
+    goToSheet(sheetPage + 1);
+  });
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (!dataPanel.hidden) {
+        closeDataPanel();
+        dataToggle.focus();
+        return;
+      }
       if (!sizePanel.hidden) {
         closeSizePanel();
         sizeToggle.focus();
@@ -841,6 +1525,7 @@
   restore();
   applyTypography();
   applyLayout();
+  syncLogoOnStickers();
   seedHistory();
 
   if (!guide.classList.contains("is-hidden")) {

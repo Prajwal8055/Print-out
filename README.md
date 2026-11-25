@@ -15,10 +15,11 @@ Then visit `http://localhost:5173`.
 ## How to use
 
 1. Open **Sizes** and pick a saved sheet/sticker size (built-in sizes are fixed). Add a custom size if you need one.
-2. Click a sticker and type your label.
-3. Set font style, size, alignment, Bold, and Italic (applies to the whole sheet).
-4. Click **Print sheet**.
-5. In the print dialog: scale **100%**, turn off **fit to page**, match your sheet size.
+2. Optional: **Export format** downloads a CSV template (`Name,Address,Phone`). Fill it (or Excel with the same headers), then **Import**. The app builds multiple sheets and shrinks font from 14 pt as needed.
+3. Click a sticker and type or edit a label.
+4. Set font style, size, alignment, Bold, and Italic (sheet default; imported stickers may use a smaller fitted size).
+5. Click **Print sheet** (prints all imported sheets when more than one page).
+6. In the print dialog: scale **100%**, turn off **fit to page**, match your sheet size.
 
 No login and no server storage. Settings stay in this browser only (`localStorage`), with size and text limits so the cache stays small. Sticker text is plain text only.
 

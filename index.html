@@ -16,6 +16,7 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
+    <script src="vendor/xlsx.full.min.js"></script>
   </head>
   <body>
     <div id="guide" class="guide" role="dialog" aria-labelledby="guide-title" aria-modal="true">
@@ -26,6 +27,14 @@
           <li>
             <strong>Choose a size</strong>
             <span>Open Sizes, pick a saved sheet/sticker size, or add a custom one. Built-in sizes stay fixed.</span>
+          </li>
+          <li>
+            <strong>Import contacts</strong>
+            <span>Download Export format for the CSV columns, then Import CSV or Excel with Name, Address, and Phone. Multiple sheets are created automatically.</span>
+          </li>
+          <li>
+            <strong>Optional logo</strong>
+            <span>Open Logo, upload an image, and it appears top-right on every sticker (3.4 × 1.2 cm) without covering your text.</span>
           </li>
           <li>
             <strong>Click a sticker</strong>
@@ -107,95 +116,201 @@
         </button>
       </div>
 
-      <div class="toolbar__main">
-        <div class="toolbar__controls">
-          <label class="field">
-            <span class="field__label">Font style</span>
-            <select id="font-family" class="field__control">
-              <option value='"Outfit", system-ui, sans-serif'>Outfit</option>
-              <option value='"DM Sans", system-ui, sans-serif'>DM Sans</option>
-              <option value='"Libre Baskerville", Georgia, serif'>Libre Baskerville</option>
-              <option value='"Source Serif 4", Georgia, serif'>Source Serif</option>
-              <option value="Georgia, 'Times New Roman', serif">Georgia</option>
-              <option value="'Courier New', Courier, monospace">Courier</option>
-              <option value="system-ui, -apple-system, sans-serif">System</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span class="field__label">Font size</span>
-            <div class="field__row">
-              <input
-                id="font-size"
-                class="field__control field__control--range"
-                type="range"
-                min="10"
-                max="48"
-                step="1"
-                value="18"
-              />
-              <output id="font-size-value" class="field__value" for="font-size">18 pt</output>
+      <div class="toolbar__main ribbon" role="toolbar" aria-label="Formatting">
+        <div class="ribbon__groups">
+          <section class="ribbon__group" aria-labelledby="ribbon-font-label">
+            <div class="ribbon__body ribbon__body--font">
+              <div class="ribbon__font-stack">
+                <select id="font-family" class="ribbon__font-select" aria-label="Font style">
+                  <option value='"Outfit", system-ui, sans-serif'>Outfit</option>
+                  <option value='"DM Sans", system-ui, sans-serif'>DM Sans</option>
+                  <option value='"Libre Baskerville", Georgia, serif'>Libre Baskerville</option>
+                  <option value='"Source Serif 4", Georgia, serif'>Source Serif</option>
+                  <option value="Georgia, 'Times New Roman', serif">Georgia</option>
+                  <option value="'Courier New', Courier, monospace">Courier</option>
+                  <option value="system-ui, -apple-system, sans-serif">System</option>
+                </select>
+                <label class="ribbon__size" title="Font size">
+                  <input
+                    id="font-size"
+                    class="ribbon__size-input"
+                    type="number"
+                    min="10"
+                    max="48"
+                    step="1"
+                    value="18"
+                    inputmode="numeric"
+                    aria-label="Font size in points"
+                  />
+                  <span aria-hidden="true">pt</span>
+                </label>
+              </div>
+              <div class="ribbon__cluster" role="group" aria-label="Font style">
+                <button
+                  type="button"
+                  id="font-bold"
+                  class="ribbon__toggle"
+                  aria-pressed="false"
+                  aria-label="Bold"
+                  title="Bold"
+                >
+                  <span class="ribbon__glyph ribbon__glyph--bold" aria-hidden="true">B</span>
+                </button>
+                <button
+                  type="button"
+                  id="font-italic"
+                  class="ribbon__toggle"
+                  aria-pressed="false"
+                  aria-label="Italic"
+                  title="Italic"
+                >
+                  <span class="ribbon__glyph ribbon__glyph--italic" aria-hidden="true">I</span>
+                </button>
+              </div>
             </div>
-          </label>
+            <p id="ribbon-font-label" class="ribbon__label">Font</p>
+          </section>
 
-          <label class="field field--check">
-            <input id="font-bold" type="checkbox" />
-            <span>Bold</span>
-          </label>
-
-          <label class="field field--check">
-            <input id="font-italic" type="checkbox" />
-            <span>Italic</span>
-          </label>
-
-          <div class="field">
-            <span class="field__label" id="align-h-label">Align</span>
-            <div class="align-group" role="group" aria-labelledby="align-h-label">
-              <button type="button" class="align-group__btn" data-align="left" aria-pressed="false" aria-label="Align left" title="Align left">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 6h16M4 12h10M4 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
-                </svg>
-              </button>
-              <button type="button" class="align-group__btn is-active" data-align="center" aria-pressed="true" aria-label="Align center" title="Align center">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 6h16M7 12h10M5 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
-                </svg>
-              </button>
-              <button type="button" class="align-group__btn" data-align="right" aria-pressed="false" aria-label="Align right" title="Align right">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 6h16M10 12h10M6 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
-                </svg>
-              </button>
+          <section class="ribbon__group" aria-labelledby="ribbon-align-label">
+            <div class="ribbon__body ribbon__body--align">
+              <div class="ribbon__cluster" role="group" aria-labelledby="align-h-label">
+                <span id="align-h-label" class="visually-hidden">Horizontal align</span>
+                <button type="button" class="ribbon__toggle" data-align="left" aria-pressed="false" aria-label="Align left" title="Align left">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 6h16M4 12h10M4 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+                  </svg>
+                </button>
+                <button type="button" class="ribbon__toggle is-active" data-align="center" aria-pressed="true" aria-label="Align center" title="Align center">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 6h16M7 12h10M5 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+                  </svg>
+                </button>
+                <button type="button" class="ribbon__toggle" data-align="right" aria-pressed="false" aria-label="Align right" title="Align right">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 6h16M10 12h10M6 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+                  </svg>
+                </button>
+              </div>
+              <div class="ribbon__cluster" role="group" aria-labelledby="align-v-label">
+                <span id="align-v-label" class="visually-hidden">Vertical align</span>
+                <button type="button" class="ribbon__toggle" data-valign="flex-start" aria-pressed="false" aria-label="Align top" title="Align top">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 5h16M8 9h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <button type="button" class="ribbon__toggle is-active" data-valign="center" aria-pressed="true" aria-label="Align middle" title="Align middle">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 12h16M8 7h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <button type="button" class="ribbon__toggle" data-valign="flex-end" aria-pressed="false" aria-label="Align bottom" title="Align bottom">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M4 19h16M8 5h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                  </svg>
+                </button>
+              </div>
             </div>
-          </div>
+            <p id="ribbon-align-label" class="ribbon__label">Alignment</p>
+          </section>
 
-          <div class="field">
-            <span class="field__label" id="align-v-label">Vertical</span>
-            <div class="align-group" role="group" aria-labelledby="align-v-label">
-              <button type="button" class="align-group__btn" data-valign="flex-start" aria-pressed="false" aria-label="Align top" title="Align top">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 5h16M8 9h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
-                </svg>
-              </button>
-              <button type="button" class="align-group__btn is-active" data-valign="center" aria-pressed="true" aria-label="Align middle" title="Align middle">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 12h16M8 7h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
-                </svg>
-              </button>
-              <button type="button" class="align-group__btn" data-valign="flex-end" aria-pressed="false" aria-label="Align bottom" title="Align bottom">
-                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                  <path d="M4 19h16M8 5h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
-                </svg>
-              </button>
+          <section class="ribbon__group" aria-labelledby="ribbon-history-label">
+            <div class="ribbon__body">
+              <div class="ribbon__cluster" role="group" aria-labelledby="history-label">
+                <span id="history-label" class="visually-hidden">History</span>
+                <button type="button" id="undo-btn" class="ribbon__toggle" aria-label="Undo" title="Undo (Ctrl/⌘Z)" disabled>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path
+                      d="M3 9h9a5 5 0 1 1 0 10H8"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M7 5 3 9l4 4"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+                <button type="button" id="redo-btn" class="ribbon__toggle" aria-label="Redo" title="Redo (Ctrl/⌘⇧Z)" disabled>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path
+                      d="M21 9h-9a5 5 0 1 0 0 10h4"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="m17 5 4 4-4 4"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.75"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
+            <p id="ribbon-history-label" class="ribbon__label">History</p>
+          </section>
 
-        <div class="toolbar__actions">
-          <button type="button" id="undo-btn" class="btn btn--ghost" aria-label="Undo" title="Undo (Ctrl/⌘Z)" disabled>Undo</button>
-          <button type="button" id="redo-btn" class="btn btn--ghost" aria-label="Redo" title="Redo (Ctrl/⌘⇧Z)" disabled>Redo</button>
-          <button type="button" id="clear-all" class="btn btn--ghost">Clear all</button>
-          <button type="button" id="print-btn" class="btn btn--primary">Print sheet</button>
+          <section class="ribbon__group ribbon__group--actions" aria-labelledby="ribbon-sheet-label">
+            <div class="ribbon__body ribbon__body--actions toolbar__actions">
+              <div class="sheet-nav" id="sheet-nav" hidden>
+                <button type="button" id="sheet-prev" class="btn btn--ghost btn--ribbon" aria-label="Previous sheet">Prev</button>
+                <span id="sheet-page-label" class="sheet-nav__label">Sheet 1 / 1</span>
+                <button type="button" id="sheet-next" class="btn btn--ghost btn--ribbon" aria-label="Next sheet">Next</button>
+              </div>
+              <div class="data-menu">
+                <button
+                  type="button"
+                  id="data-toggle"
+                  class="btn btn--ghost btn--ribbon data-menu__toggle"
+                  aria-expanded="false"
+                  aria-controls="data-panel"
+                >
+                  <span class="data-menu__toggle-label">Data</span>
+                  <span id="data-summary" class="data-menu__summary">Import · Logo</span>
+                </button>
+                <div id="data-panel" class="data-panel" hidden>
+                  <p class="data-panel__title">Contacts & logo</p>
+                  <div class="data-panel__actions">
+                    <input
+                      id="import-file"
+                      type="file"
+                      accept=".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                      hidden
+                    />
+                    <button type="button" id="import-btn" class="btn btn--primary">Import</button>
+                    <button type="button" id="export-format-btn" class="btn btn--ghost" title="Download CSV template">Export format</button>
+                    <button type="button" id="clear-all" class="btn btn--ghost">Clear all</button>
+                  </div>
+                  <div class="data-panel__divider" role="presentation"></div>
+                  <p class="data-panel__subtitle" id="logo-panel-title">Logo <span id="logo-summary">Off</span></p>
+                  <p class="data-panel__note">Optional. Same image on every sticker, top-right, 3.4 × 1.2 cm.</p>
+                  <label class="field field--check">
+                    <input id="logo-enabled" type="checkbox" />
+                    <span>Show logo on stickers</span>
+                  </label>
+                  <input id="logo-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+                  <div class="data-panel__actions">
+                    <button type="button" id="logo-upload" class="btn btn--ghost" disabled>Upload logo</button>
+                    <button type="button" id="logo-remove" class="btn btn--ghost" hidden>Remove logo</button>
+                  </div>
+                </div>
+              </div>
+              <button type="button" id="print-btn" class="btn btn--primary btn--ribbon">Print sheet</button>
+            </div>
+            <p id="ribbon-sheet-label" class="ribbon__label">Sheet</p>
+          </section>
         </div>
       </div>
     </header>
@@ -206,7 +321,18 @@
           <div id="sheet-grid" class="sheet__grid"></div>
         </div>
       </div>
+      <div id="print-bundle" class="print-bundle" hidden></div>
     </main>
+
+    <div id="import-progress" class="import-progress" hidden role="status" aria-live="polite">
+      <div class="import-progress__panel">
+        <p class="import-progress__title" id="import-progress-title">Importing contacts</p>
+        <div class="import-progress__track" aria-hidden="true">
+          <div id="import-progress-bar" class="import-progress__bar"></div>
+        </div>
+        <p id="import-progress-label" class="import-progress__label">0%</p>
+      </div>
+    </div>
 
     <script src="app.js"></script>
   </body>
