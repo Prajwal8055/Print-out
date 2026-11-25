@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none';"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Sticker Sheet Printer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Outfit:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="guide" class="guide" role="dialog" aria-labelledby="guide-title" aria-modal="true">
+      <div class="guide__panel">
+        <p class="guide__eyebrow">Sticker Sheet Printer</p>
+        <h1 id="guide-title" class="guide__title">How it works</h1>
+        <ol class="guide__steps">
+          <li>
+            <strong>Choose a size</strong>
+            <span>Open Sizes, pick a saved sheet/sticker size, or add a custom one. Built-in sizes stay fixed.</span>
+          </li>
+          <li>
+            <strong>Click a sticker</strong>
+            <span>Select a precut cell and type your label. Adjust font and alignment in the toolbar.</span>
+          </li>
+          <li>
+            <strong>Print at true size</strong>
+            <span>Use Print. Set scale to 100%, disable “fit to page”, and match your sheet size in the printer dialog.</span>
+          </li>
+        </ol>
+        <p class="guide__note">
+          Default is 21×30 cm with 10×4.5 cm stickers (12 cells). Nothing is uploaded — settings stay in this browser only.
+        </p>
+        <button type="button" id="guide-dismiss" class="btn btn--primary">Got it</button>
+      </div>
+    </div>
+
+    <header class="toolbar no-print" role="banner">
+      <div class="toolbar__top">
+        <div class="toolbar__brand">
+          <span class="toolbar__mark">Sticker Sheet</span>
+          <div class="size-menu">
+            <button
+              type="button"
+              id="size-toggle"
+              class="btn btn--ghost size-menu__toggle"
+              aria-expanded="false"
+              aria-controls="size-panel"
+            >
+              <span class="size-menu__toggle-label">Sizes</span>
+              <span id="size-summary" class="size-menu__summary">21×30 · 10×4.5 cm</span>
+            </button>
+            <div id="size-panel" class="size-panel" hidden>
+              <p class="size-panel__title" id="size-panel-title">Sheet and sticker sizes</p>
+              <ul id="size-list" class="size-list" role="listbox" aria-labelledby="size-panel-title"></ul>
+              <div class="size-custom">
+                <p class="size-custom__label">Add custom size (cm)</p>
+                <div class="size-bar" aria-label="Custom sheet and sticker sizes">
+                  <label class="size-field">
+                    <span class="size-field__label">Sheet</span>
+                    <input id="sheet-w" class="size-field__input" type="number" min="1" max="100" step="0.1" value="21" inputmode="decimal" aria-label="Custom sheet width in centimeters" />
+                    <span class="size-field__sep" aria-hidden="true">×</span>
+                    <input id="sheet-h" class="size-field__input" type="number" min="1" max="100" step="0.1" value="30" inputmode="decimal" aria-label="Custom sheet height in centimeters" />
+                    <span class="size-field__unit">cm</span>
+                  </label>
+                  <label class="size-field">
+                    <span class="size-field__label">Sticker</span>
+                    <input id="sticker-w" class="size-field__input" type="number" min="0.5" max="100" step="0.1" value="10" inputmode="decimal" aria-label="Custom sticker width in centimeters" />
+                    <span class="size-field__sep" aria-hidden="true">×</span>
+                    <input id="sticker-h" class="size-field__input" type="number" min="0.5" max="100" step="0.1" value="4.5" inputmode="decimal" aria-label="Custom sticker height in centimeters" />
+                    <span class="size-field__unit">cm</span>
+                  </label>
+                  <button type="button" id="add-size" class="btn btn--primary size-custom__add">Save size</button>
+                </div>
+              </div>
+              <p id="layout-error" class="size-error" hidden></p>
+              <p id="layout-meta" class="toolbar__meta size-panel__meta">12 precut</p>
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          id="show-guide"
+          class="btn btn--icon"
+          aria-label="How it works"
+          title="How it works"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.75" />
+            <path
+              d="M9.8 9.2a2.2 2.2 0 1 1 3.4 1.85c-.7.5-1.2.9-1.2 1.75"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+            />
+            <circle cx="12" cy="16.4" r="1" fill="currentColor" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="toolbar__main">
+        <div class="toolbar__controls">
+          <label class="field">
+            <span class="field__label">Font style</span>
+            <select id="font-family" class="field__control">
+              <option value='"Outfit", system-ui, sans-serif'>Outfit</option>
+              <option value='"DM Sans", system-ui, sans-serif'>DM Sans</option>
+              <option value='"Libre Baskerville", Georgia, serif'>Libre Baskerville</option>
+              <option value='"Source Serif 4", Georgia, serif'>Source Serif</option>
+              <option value="Georgia, 'Times New Roman', serif">Georgia</option>
+              <option value="'Courier New', Courier, monospace">Courier</option>
+              <option value="system-ui, -apple-system, sans-serif">System</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span class="field__label">Font size</span>
+            <div class="field__row">
+              <input
+                id="font-size"
+                class="field__control field__control--range"
+                type="range"
+                min="10"
+                max="48"
+                step="1"
+                value="18"
+              />
+              <output id="font-size-value" class="field__value" for="font-size">18 pt</output>
+            </div>
+          </label>
+
+          <label class="field field--check">
+            <input id="font-bold" type="checkbox" />
+            <span>Bold</span>
+          </label>
+
+          <label class="field field--check">
+            <input id="font-italic" type="checkbox" />
+            <span>Italic</span>
+          </label>
+
+          <div class="field">
+            <span class="field__label" id="align-h-label">Align</span>
+            <div class="align-group" role="group" aria-labelledby="align-h-label">
+              <button type="button" class="align-group__btn" data-align="left" aria-pressed="false" aria-label="Align left" title="Align left">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 6h16M4 12h10M4 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button type="button" class="align-group__btn is-active" data-align="center" aria-pressed="true" aria-label="Align center" title="Align center">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 6h16M7 12h10M5 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+                </svg>
+              </button>
+              <button type="button" class="align-group__btn" data-align="right" aria-pressed="false" aria-label="Align right" title="Align right">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 6h16M10 12h10M6 18h14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field__label" id="align-v-label">Vertical</span>
+            <div class="align-group" role="group" aria-labelledby="align-v-label">
+              <button type="button" class="align-group__btn" data-valign="flex-start" aria-pressed="false" aria-label="Align top" title="Align top">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 5h16M8 9h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <button type="button" class="align-group__btn is-active" data-valign="center" aria-pressed="true" aria-label="Align middle" title="Align middle">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 12h16M8 7h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                </svg>
+              </button>
+              <button type="button" class="align-group__btn" data-valign="flex-end" aria-pressed="false" aria-label="Align bottom" title="Align bottom">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path d="M4 19h16M8 5h8v10H8z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar__actions">
+          <button type="button" id="undo-btn" class="btn btn--ghost" aria-label="Undo" title="Undo (Ctrl/⌘Z)" disabled>Undo</button>
+          <button type="button" id="redo-btn" class="btn btn--ghost" aria-label="Redo" title="Redo (Ctrl/⌘⇧Z)" disabled>Redo</button>
+          <button type="button" id="clear-all" class="btn btn--ghost">Clear all</button>
+          <button type="button" id="print-btn" class="btn btn--primary">Print sheet</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div class="sheet-stage">
+        <div id="sheet" class="sheet" aria-label="Sticker sheet preview">
+          <div id="sheet-grid" class="sheet__grid"></div>
+        </div>
+      </div>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
