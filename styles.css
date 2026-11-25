@@ -707,17 +707,31 @@ select {
 .sheet-nav {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 100%;
+  padding-top: 0.2rem;
 }
 
 .sheet-nav[hidden] {
   display: none;
 }
 
+.ribbon__group--actions:has(.sheet-nav:not([hidden])) .ribbon__label {
+  border-top-color: #e0dbd2;
+  padding-bottom: 0;
+}
+
+.sheet-nav .btn--ribbon {
+  min-height: 1.45rem;
+  padding: 0.1rem 0.4rem;
+  font-size: 0.72rem;
+}
+
 .sheet-nav__label {
-  min-width: 6.5rem;
+  min-width: 4.25rem;
   text-align: center;
-  font-size: 0.82rem;
+  font-size: 0.72rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);

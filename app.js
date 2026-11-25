@@ -529,7 +529,7 @@
     const hasPages = contacts.length > stickersPerPage();
     sheetNav.hidden = !hasPages;
     sheetPage = Math.min(Math.max(0, sheetPage), pages - 1);
-    sheetPageLabel.textContent = `Sheet ${sheetPage + 1} / ${pages}`;
+    sheetPageLabel.textContent = `${sheetPage + 1} / ${pages}`;
     sheetPrev.disabled = sheetPage <= 0;
     sheetNext.disabled = sheetPage >= pages - 1;
   }
